@@ -234,6 +234,12 @@ Azure Arc エージェントが正常に動作するには、特定のエンド�
 
 \*リソース管理のプライベートリンクも構成されていない限り
 
+> [!TIP]  
+> 接続確認を行うスクリプトは以下を利用
+> - Windows PowerShell: [Test-ArcServersNetwork.ps1](../assets/Test-ArcServersNetwork.ps1)
+> - Linux Bash: [test-arc-servers-network.sh](../assets/test-arc-servers-network.sh)
+
+
 ## タスク 5: PowerShell 実行ポリシーの設定
 
 1. スタートメニューを右クリックし、「**Windows PowerShell (管理者)**」を選択します。
