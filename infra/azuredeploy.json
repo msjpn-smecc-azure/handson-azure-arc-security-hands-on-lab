@@ -27,7 +27,7 @@
     "osDiskType": "StandardSSD_LRS",
     "windowsImagePublisher": "MicrosoftWindowsServer",
     "windowsImageOffer": "WindowsServer",
-    "windowsImageSku": "2022-datacenter-azure-edition",
+    "windowsImageSku": "2022-datacenter-g2",
     "windowsImageVersion": "latest",
     "autoShutdownTime": "1800",
     "autoShutdownTimezone": "Tokyo Standard Time",
