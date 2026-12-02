@@ -17,20 +17,20 @@
 
 このハンズオンラボでは、以下の Azure リソースを使用します。これらのリソースには費用が発生します：
 
-- **Windows Server 仮想マシン** (Standard_D2s_v3): $/時間
-  [Azure Virtual Machine 価格](https://azure.microsoft.com/ja-jp/pricing/details/virtual-machines/windows/?msockid=300b641468f0694b2ee6716469a968e1)
-- **Microsoft Defender for Servers**: $14.60/サーバー/日（Plan 2）
-  [Microsoft Defender for Servers 価格](https://azure.microsoft.com/ja-jp/pricing/details/defender-for-cloud/?msockid=300b641468f0694b2ee6716469a968e1)
+| 項目 | SKU | 価格表 |
+|---|---|---|
+| **Windows Server 仮想マシン** | Standard_D2s_v3 | [Azure Virtual Machine 価格](https://azure.microsoft.com/ja-jp/pricing/details/virtual-machines/windows/?msockid=300b641468f0694b2ee6716469a968e1) |
+| **Microsoft Defender for Servers** | Plan 2 | [Microsoft Defender for Servers 価格](https://azure.microsoft.com/ja-jp/pricing/details/defender-for-cloud/?msockid=300b641468f0694b2ee6716469a968e1) |
 
-※2025 年 9 月時点の価格
+全体の見積もりについては、[Azure 料金計算ツール](https://azure.microsoft.com/ja-jp/pricing/calculator/)を参照してください。
 
-**コスト削減のポイント**:
+> [!NOTE]  
+> **コスト削減のポイント**:
+> 
+> - ラボが完了したら、すぐにリソースをクリーンアップしてください
+> - VM 作成時に自動シャットダウンを設定してください
+> - 不要な時間帯は VM を停止状態にしてください
 
-- ラボが完了したら、すぐにリソースをクリーンアップしてください
-- VM 作成時に自動シャットダウンを設定してください
-- 不要な時間帯は VM を停止状態にしてください
-
-詳しい料金情報については、[Azure 料金計算ツール](https://azure.microsoft.com/ja-jp/pricing/calculator/)を参照してください。
 
 ## タスク 1: Azure サブスクリプションの確認
 
@@ -94,7 +94,7 @@
 > - WMF (Windows Management Framework) 5.1 のインストール
 > - サービススタック更新プログラム（SSU）のインストール
 >
-> これらの設定手順は、タスク 3.1「Windows Server 2012/2012 R2 の追加設定」で説明します。
+> これらの設定手順は、タスク 4.1「Windows Server 2012/2012 R2 の追加設定」で説明します。
 
 ### オプション A: Azure VM を使用したシミュレーション環境のセットアップ
 
@@ -138,8 +138,8 @@
 >     ```
 > 
 >     期待値
->     - `State : Stopped`
->     - `StartMode : Disabled`
+>     - `Status : Stopped`
+>     - `StartType : Disabled`
 > 
 >     ダメなら次を実行
 > 
@@ -176,6 +176,9 @@
 netsh winhttp show proxy
 ```
 
+> [!IMPORTANT]
+> WinHTTP の設定だけでは Azure Connected Machine エージェントのプロキシは構成されません。オンボーディングスクリプトの生成時にプロキシ URL を指定してください。インストール後のエージェント固有の設定方法は、[公式のプロキシ設定手順](https://learn.microsoft.com/ja-jp/azure/azure-arc/servers/manage-agent-proxy-settings)を参照してください。拡張機能には別途プロキシ設定が必要な場合があります。
+
 ## タスク 4.1: Windows Server 2012/2012 R2 の追加設定
 
 > [!CAUTION]  
@@ -199,48 +202,108 @@ Windows Server 2012/2012 R2 では、Azure Arc エージェントの要件を満
 
 ## タスク 5: 通信要件の確認
 
-Azure Arc エージェントが正常に動作するには、特定のエンドポイントへの通信が必要です。これらのエンドポイントへの通信が可能であることを確認してください。
+以下は、[Connected Machine エージェントのネットワーク要件](https://learn.microsoft.com/ja-jp/azure/azure-arc/servers/network-requirements?tabs=azure-cloud)に基づく、**Azure パブリッククラウド** 向けの要件です。
+許可先は変更されることがあるため、実施時にはリンク先の最新情報も確認してください。
 
-### 必要なエンドポイント
+### 通信の基本要件
 
-以下のエンドポイントへのアウトバウンド通信（TCP 443）が許可されていることを確認してください：
+- 対象サーバーからの **HTTPS アウトバウンド通信（TCP 443）** を許可します。  
+  Azure Arc エージェントのためにインバウンドポートを開放する必要はありません。  
+  ESU の証明書更新では TCP 80 も使用します。
+- 対象の FQDN を名前解決でき、正式に署名されたサーバー証明書を検証できることを確認します。  
+  通知には持続的な WebSocket 接続も使用されるため、ファイアウォールやプロキシで妨げないようにしてください。
+- TLS 1.2 または TLS 1.3 を使用します。  
+  Windows 版エージェント 1.56 以降では、使用する TLS バージョンに対応した暗号スイートの構成も必要です。  
+  詳細は[公式の暗号化プロトコル要件](https://learn.microsoft.com/ja-jp/azure/azure-arc/servers/network-requirements#cryptographic-protocols)を参照してください。
+- プロキシを使用する場合は、エージェントとオンボーディングを実行するマシンの両方で必要な通信を許可します。
 
-#### インストール時の通信要件
+### インストール・更新時の通信先
 
-| 通信先                   | 説明                                                                 | 必要となるタイミング | プライベートリンク\* |
-| ------------------------ | -------------------------------------------------------------------- | -------------------- | -------------------- |
-| `aka.ms`                 | インストール中にダウンロードスクリプトを解決するために使用されます   | インストール時のみ   | パブリック           |
-| `download.microsoft.com` | Windows のインストールパッケージをダウンロードするために使用されます | 　インストール時のみ | パブリック           |
-| `package.microsoft.com`  | Linux インストールパッケージをダウンロードするために使用されます     | インストール時のみ   | パブリック           |
+| 通信先 | 用途 | 必要となるタイミング | Private Link 対応 |
+| --- | --- | --- | --- |
+| `download.microsoft.com` | Windows 用インストールパッケージの取得 | インストール時および自動更新時 | パブリック |
+| `packages.microsoft.com` | Linux 用インストールパッケージの取得 | インストール時および自動更新時 | パブリック |
 
-#### 利用時の通信要件
 
-| 通信先                                                                           | 説明                                                                              | 必要となるタイミング                                            | プライベートリンク\*             |
-| -------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- | --------------------------------------------------------------- | -------------------------------- |
-| `login.windows.net`                                                              | Microsoft Entra ID                                                                | 常時                                                            | パブリック                       |
-| `login.microsoftonline.com`                                                      | Microsoft Entra ID                                                                | 常時                                                            | パブリック                       |
-| `pas.windows.net`                                                                | Microsoft Entra ID                                                                | 常時                                                            | パブリック                       |
-| `management.azure.com`                                                           | Azure Resource Manager - Arc サーバリソースを作成または削除                       | サーバーを接続または切断する場合のみ                            | パブリック\*                     |
-| `*.his.arc.azure.com`                                                            | メタデータとハイブリット ID サービス                                              | 常時                                                            | プライベートリンク対応           |
-| `*.guestconfiguration.azure.com`                                                 | 拡張機能管理とゲスト構成サービス                                                  | 常時                                                            | プライベートリンク対応           |
-| `guestnotificationservice.azure.com` <br> `*.guestnotificationservice.azure.com` | 拡張機能と接続のシナリオ用の通知サービス                                          | 常時                                                            | パブリック                       |
-| `azgn*.servicebus.windows.net`                                                   | 拡張機能と接続のシナリオ用の通知サービス                                          | 常時                                                            | パブリック                       |
-| `*.servicebus.windows.net`                                                       | Windows Admin Center と SSH のシナリオの場合                                      | Azure から SSH または Windows Admin Center を使用する場合       | パブリック                       |
-| `*.waconazure.com`                                                               | Windows Admin Center 接続の場合                                                   | Windows Admin Center を使用している場合                         | パブリック                       |
-| `*.blob.core.windows.net`                                                        | Azure Arc 対応サーバー拡張機能のダウンロード元                                    | 常時（プライベートエンドポイントを使用する場合を除く）          | プライベートリンク構成時は不使用 |
-| `dc.services.visualstudio.com`                                                   | エージェントテレメトリ                                                            | オプション。エージェントバージョン 1.24 以降では使用されません  | パブリック                       |
-| `*.<region>.arcdataservices.com`                                                 | Arc SQL Server の場合。データ処理サービス、サービステレメトリ、パフォーマンス監視 | 常時                                                            | パブリック                       |
-| `www.microsoft.com/pkiops/certs`                                                 | ESU の中間証明書の更新プログラム（HTTP/TCP 80 と HTTPS/TCP 443）                  | Azure Arc によって有効にされる ESU 使用時。自動更新には常時必要 | パブリック                       |
+### エージェントの接続・運用に必要な通信先
 
-\*リソース管理のプライベートリンクも構成されていない限り
+| 通信先 | 用途 | 必要となるタイミング | Private Link 対応 |
+| --- | --- | --- | --- |
+| `login.microsoftonline.com` | Microsoft Entra ID のグローバルトークンエンドポイント。オンボーディング時およびリージョン別エンドポイントに接続できない場合に使用 | 常時 | パブリック |
+| `*.login.microsoft.com` | 通常運用時の Microsoft Entra ID リージョン別トークンエンドポイント | 常時 | パブリック |
+| `pas.windows.net` | Microsoft Entra ID | 常時 | パブリック |
+| `management.azure.com` | Azure Resource Manager による Arc サーバーリソースの作成・削除 | 接続・切断時 | 原則パブリック（リソース管理用の Private Link を別途構成した場合を除く） |
+| `*.his.arc.azure.com` | メタデータおよびハイブリッド ID サービス | 常時 | 対応 |
+| `*.guestconfiguration.azure.com` | 拡張機能管理および Machine Configuration | 常時 | 対応 |
+| `guestnotificationservice.azure.com`、`*.guestnotificationservice.azure.com` | 拡張機能と接続シナリオの通知 | 常時 | パブリック |
+| `azgn*.servicebus.windows.net` または `*.servicebus.windows.net` | 拡張機能と接続シナリオの通知 | 常時 | パブリック |
 
-> [!TIP]  
-> 接続確認を行うスクリプトは以下を利用
+- `*.login.microsoft.com` のワイルドカードを許可できない場合は、Arc サーバーを登録する各リージョンの `<region>.login.microsoft.com` を許可します。Japan East の例は `japaneast.login.microsoft.com` です。グローバルエンドポイントへのフォールバックだけに依存しないでください。
+- Service Bus の個別 FQDN が必要な場合は、[公式手順](https://learn.microsoft.com/ja-jp/azure/azure-arc/servers/network-requirements?tabs=azure-cloud#urls)に従い、`https://guestnotificationservice.azure.com/urls/allowlist?api-version=2020-01-01&location=japaneast` から確認できます。取得した通信先は定期的に見直してください。
+- Private Link を使用しても、表で「パブリック」とした通信先は引き続き必要です。詳細は [Azure Arc Private Link の構成](https://learn.microsoft.com/ja-jp/azure/azure-arc/servers/private-link-security)を参照してください。
+
+### 利用する機能に応じて追加する通信先
+
+| 通信先 | 必要な機能・条件 | Private Link 対応 |
+| --- | --- | --- |
+| `*.servicebus.windows.net` | Azure から SSH または Windows Admin Center を使用 | パブリック |
+| `*.waconazure.com` | Windows Admin Center を使用 | パブリック |
+| `*.blob.core.windows.net` | VM Applications のパッケージのデプロイ・更新 | パブリック |
+| `*.<region>.arcdataservices.com` | Azure Arc 対応 SQL Server のデータ処理・テレメトリ・パフォーマンス監視（TLS 1.2 または 1.3） | パブリック |
+| `<azure-keyvault-name>.vault.azure.net`、`graph.microsoft.com` | Azure Arc 対応 SQL Server で Microsoft Entra 認証を使用 | パブリック |
+| `www.microsoft.com/pkiops/certs` | Azure Arc による ESU の中間証明書更新（HTTP/TCP 80 および HTTPS/TCP 443）。自動更新には常時、手動取得では取得時に必要 | パブリック |
+| `dls.microsoft.com` | ホットパッチ、Windows Server Azure 特典、Windows Server 従量課金制のライセンス検証 | パブリック |
+| `dc.services.visualstudio.com` | 旧エージェントのオプションのテレメトリ。バージョン 1.24 以降では不使用 | パブリック |
+
+`<region>` は登録先リージョンの名前から空白を除いた値（例: `japaneast`）に置き換えます。ESU のみに用途を限定する場合は、`login.windows.net` などを含む[公式の ESU 専用エンドポイント一覧](https://learn.microsoft.com/ja-jp/azure/azure-arc/servers/network-requirements?tabs=azure-cloud#subset-of-endpoints-for-esu-only)も確認してください。
+
+> [!IMPORTANT]
+> 上記は Connected Machine エージェントを中心とした一覧です。このラボで使用する以下のサービスには、別途通信要件があります。
+>
+> - **Microsoft Defender for Servers / Defender for Endpoint（モジュール 3）**: [公式のネットワーク接続要件](https://learn.microsoft.com/ja-jp/defender-endpoint/configure-environment)に従い、OS、接続方式、データ保存先に対応する URL を許可してください。
+> - **Azure Update Manager（モジュール 4）**: [公式の前提条件](https://learn.microsoft.com/ja-jp/azure/update-manager/prerequisites#network-planning)に従い、Windows Update / Microsoft Update、または構成済みの WSUS サーバーへの通信を許可してください。Arc への接続だけでは更新プログラムの取得は保証されません。
+
+### サービスタグで制御する場合
+
+IP アドレスベースで制御する場合は、[公式のサービスタグ要件](https://learn.microsoft.com/ja-jp/azure/azure-arc/servers/network-requirements#service-tags)も確認します。
+
+- `AzureActiveDirectory`
+- `AzureTrafficManager`
+- `AzureResourceManager`
+- `AzureArcInfrastructure`
+- `Storage`
+- `AzureFrontDoor.Frontend`（2026 年 4 月以降に必要）
+- `WindowsAdminCenter`（Windows Admin Center を使用する場合）
+
+`AzureArcInfrastructure` はリージョン別タグだけではグローバルコンポーネントの通信先を網羅できないため、**タグ全体の範囲**を許可してください。DNS で取得した一時点の IP アドレスだけを固定的に許可する構成は避け、[公開 IP 範囲とサービスタグ](https://www.microsoft.com/download/details.aspx?id=56519)の更新を反映してください。
+
+> [!NOTE]
+> 上記の一覧は Azure Arc gateway を使用しない接続を前提としています。通信先を集約する場合は、[Azure Arc gateway の公式要件](https://learn.microsoft.com/ja-jp/azure/azure-arc/servers/arc-gateway#confirm-access-to-required-urls)を確認してください。Defender や Windows Update など、引き続き個別の許可が必要なサービスもあります。
+
+### 接続の確認
+
+モジュール 2 でエージェントをインストールした後、管理者権限の PowerShell で[公式の接続診断コマンド](https://learn.microsoft.com/ja-jp/azure/azure-arc/servers/azcmagent-check)を実行します。接続前に検証する場合は、登録予定のリージョンを指定します。
+
+```powershell
+& "$env:ProgramFiles\AzureConnectedMachineAgent\azcmagent.exe" check --location "japaneast"
+```
+
+接続済みの場合は、設定済みのリージョンを使用して確認できます。
+
+```powershell
+& "$env:ProgramFiles\AzureConnectedMachineAgent\azcmagent.exe" check
+```
+
+必要な通信先の到達性と、プロキシやプライベートエンドポイントの利用状況を確認し、接続に失敗した項目があれば解消してください。Private Link を使用する場合は `--enable-pls-check` を付けて名前解決先も確認します。
+
+> [!TIP]
+> エージェントのインストール前に行う簡易確認には、以下のスクリプトも使用できます。
 > - Windows PowerShell: [Test-ArcServersNetwork.ps1](../assets/Test-ArcServersNetwork.ps1)
 > - Linux Bash: [test-arc-servers-network.sh](../assets/test-arc-servers-network.sh)
+>
+> これらは固定のサンプル FQDN を検査する補助ツールであり、最新の要件、リージョン別通信先、ワイルドカード配下の全通信先、TCP 80、各拡張機能の通信を網羅するものではありません。HTTP 応答が返ることはサービスの正常動作や認証成功を保証しないため、公式要件と `azcmagent check` を併用してください。
 
-
-## タスク 5: PowerShell 実行ポリシーの設定
+## タスク 6: PowerShell 実行ポリシーの設定
 
 1. スタートメニューを右クリックし、「**Windows PowerShell (管理者)**」を選択します。
 2. 次のコマンドを実行して、PowerShell の実行ポリシーを変更します：

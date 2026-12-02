@@ -1,3 +1,18 @@
+<#
+.SYNOPSIS
+Checks DNS, TCP 443, and HTTPS response reachability for Azure Arc endpoints.
+.DESCRIPTION
+DOC-008 fix for Windows PowerShell 5.1: use HttpWebRequest with redirects
+disabled so that HTTP 3xx responses are not misreported as connection failures.
+Any HTTP response, including 4xx/5xx, proves response reachability only;
+it does not prove service health or successful authentication.
+TLS certificate validation and the system proxy settings are not bypassed.
+Use azcmagent check --location <region> for the agent's connectivity diagnosis.
+.EXAMPLE
+.\Test-ArcServersNetwork.ps1 -TimeoutSec 15 -RunAgentCheck
+.LINK
+https://github.com/msjpn-smecc-azure/handson-azure-arc-security-hands-on-lab/blob/dba6ed0dbd5f84218f3d2661ecff2d5637de11f9/assets/Test-ArcServersNetwork.ps1
+#>
 [CmdletBinding()]
 param(
     [string[]]$PublicEndpoints = @(
@@ -21,6 +36,7 @@ param(
         "agentserviceapi.guestconfiguration.azure.com"
     ),
     [switch]$RunAgentCheck,
+    [ValidateRange(1, 2147483)]
     [int]$TimeoutSec = 15
 )
 
@@ -54,6 +70,60 @@ function Test-TcpPort {
     }
 }
 
+function Test-HttpEndpoint {
+    param(
+        [Parameter(Mandatory)]
+        [uri]$Uri,
+        [Parameter(Mandatory)]
+        [ValidateRange(1, 2147483)]
+        [int]$TimeoutSec
+    )
+
+    $request = [System.Net.HttpWebRequest]::Create($Uri)
+    $request.Method = "HEAD"
+    $request.AllowAutoRedirect = $false
+    $request.Timeout = $TimeoutSec * 1000
+    $request.ReadWriteTimeout = $TimeoutSec * 1000
+    $response = $null
+
+    try {
+        try {
+            $response = $request.GetResponse()
+        }
+        catch [System.Net.WebException] {
+            $response = $_.Exception.Response
+            if ($null -eq $response) {
+                return [PSCustomObject]@{
+                    StatusCode = $null
+                    Detail     = "$($_.Exception.Status): $($_.Exception.Message)"
+                }
+            }
+        }
+
+        $statusCode = [int]$response.StatusCode
+        $detail = if ($statusCode -ge 300 -and $statusCode -lt 400) {
+            "Redirect response; not followed"
+        }
+        elseif ($statusCode -ge 400) {
+            "HTTP error response; reachability only, not service health"
+        }
+        else {
+            "HTTP response; reachability only"
+        }
+
+        return [PSCustomObject]@{
+            StatusCode = $statusCode
+            Detail     = $detail
+        }
+    }
+    finally {
+        if ($null -ne $response) {
+            $response.Close()
+        }
+        $request.Abort()
+    }
+}
+
 function Write-SectionTable {
     param(
         [Parameter(Mandatory)]
@@ -64,7 +134,8 @@ function Write-SectionTable {
         @{ Name = "Endpoint"; Width = 42 },
         @{ Name = "DNS"; Width = 6 },
         @{ Name = "TCP443"; Width = 8 },
-        @{ Name = "HTTPS"; Width = 16 }
+        @{ Name = "HTTPS"; Width = 16 },
+        @{ Name = "Detail"; Width = 6 }
     )
 
     $dividerValues = @{
@@ -72,6 +143,7 @@ function Write-SectionTable {
         DNS      = "---"
         TCP443   = "------"
         HTTPS    = "-----"
+        Detail   = "------"
     }
 
     foreach ($column in $columns) {
@@ -123,12 +195,13 @@ function Test-Endpoints {
         $dnsResolved = $false
         $tcpSucceeded = $false
         $httpStatus = $null
+        $detail = $null
 
         try {
             $dnsResolved = [bool](Resolve-DnsName -Name $hostName -ErrorAction Stop)
         }
         catch {
-            $dnsResolved = $false
+            $detail = "DNS: $($_.Exception.Message)"
         }
 
         if ($dnsResolved) {
@@ -137,20 +210,11 @@ function Test-Endpoints {
                 -Port 443 `
                 -TimeoutMilliseconds ($TimeoutSec * 1000)
 
-            try {
-                $response = Invoke-WebRequest `
-                    -Uri "https://$hostName/" `
-                    -Method Head `
-                    -MaximumRedirection 0 `
-                    -TimeoutSec $TimeoutSec `
-                    -UseBasicParsing `
-                    -ErrorAction Stop
-                $httpStatus = [int]$response.StatusCode
-            }
-            catch {
-                if ($_.Exception.Response) {
-                    $httpStatus = [int]$_.Exception.Response.StatusCode
-                }
+            $httpResult = Test-HttpEndpoint -Uri "https://$hostName/" -TimeoutSec $TimeoutSec
+            $httpStatus = $httpResult.StatusCode
+            $detail = $httpResult.Detail
+            if (-not $tcpSucceeded) {
+                $detail = "Direct TCP 443 failed or timed out; HTTPS: $detail"
             }
         }
 
@@ -159,6 +223,7 @@ function Test-Endpoints {
             DNS      = if ($dnsResolved) { "OK" } else { "NG" }
             TCP443   = if ($tcpSucceeded) { "OK" } else { "NG" }
             HTTPS    = if ($null -ne $httpStatus) { "OK ($httpStatus)" } else { "NG" }
+            Detail   = $detail
         }
     }
 
@@ -167,6 +232,8 @@ function Test-Endpoints {
 }
 
 $overallStatus = 0
+Write-Host "HTTPS OK means an HTTP response was received, not that the service is healthy."
+Write-Host "HTTP redirects are not followed. Confirm Arc connectivity with azcmagent check --location <region>."
 $publicResults = Test-Endpoints -SectionName "Public endpoints" -Endpoints $PublicEndpoints
 Write-Host
 $privateLinkResults = Test-Endpoints -SectionName "Private Link endpoints" -Endpoints $PrivateLinkEndpoints
@@ -182,6 +249,9 @@ if ($RunAgentCheck) {
     if (Get-Command azcmagent -ErrorAction SilentlyContinue) {
         Write-Host "`nazcmagent check" -ForegroundColor Cyan
         azcmagent check
+        if ($LASTEXITCODE -ne 0) {
+            $overallStatus = 1
+        }
     }
     else {
         Write-Error "azcmagent was not found. Install the Connected Machine agent or omit -RunAgentCheck." `

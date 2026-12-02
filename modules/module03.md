@@ -67,20 +67,18 @@ Microsoft Defender for Servers には以下のプランがあります：
 
 ## タスク 3: 脆弱性評価の設定
 
-脆弱性評価も自動展開されますが、こちらの機能は「推奨事項」から強制適用することも可能です。以下の手順で適用状況を確認し、強制適用を行います。
+脆弱性評価はDefenderで機能を有効化することで自動展開されます。
 
-1. Azure ポータルで「**Defender for Cloud**」と入力し、表示されるサービスをクリック。
-2. 「**全般**」セクションから「**推奨事項**」をクリックします。
-3. 「タイトルでグループ化」し、「マシンには脆弱性評価ソリューションが必要(Machines should have a vulnerability assessment solution)」を探して選択
+1. Azure ポータルで Microsoft Defender for Cloud へ移動
+1. [管理]-[環境設定] へ移動
+1. 対象サブスクリプションを開く
+1. [設定]-[Defender プラン] にて、 クラウドワークロード保護(CWPP) の 「サーバー」にある「設定」を選択
+1. 「マシンの脆弱性評価」を「オン」に変更
 
-![Defender 脆弱性の推奨事項修正](../images/module3/defender-vulnerability.png)
+> [!NOTE]  
+> 脆弱性評価機能は有効化してから展開、検査、反映まで数時間かかる場合があります。
+> 翌日以降でご確認ください。
 
-4. 「影響を受けるリソース」から脆弱性評価を展開したいリソースを選択して「修正」
-5. Microsoft Defender 脆弱性の管理 を選択して「続行」、「N 個のリソースの修正」を選択
-6. Defender for Cloud の推奨事項で「マシンには脆弱性評価ソリューションが必要」を再度開く
-7. 影響を受けるリソース、正常なリソースに設定したリソースがあることを確認
-
-![Defender 脆弱性の推奨事項確認](../images/module3/defender-vulnerability-check.png)
 
 ## タスク 4: Defender for Servers のコンプライアンス状態の確認
 
